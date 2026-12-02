@@ -1,0 +1,172 @@
+@startuml flash_voucher_domain
+hide empty methods
+
+title Flash Voucher Hunter - Domain Classes [PROPOSED]
+top to bottom direction
+
+' SRC: out/flash-voucher/design.md#DB01; out/flash-voucher/openapi.ir.json#/components/schemas/User | confidence 0.9
+class User <<entity>> {
+  +id: Id
+  +name: string
+  +email: string {unique}
+  +role: Role
+}
+
+' SRC: out/flash-voucher/design.md#DB01; out/flash-voucher/openapi.ir.json#/components/schemas/Session | confidence 0.9
+class Session <<entity>> {
+  +expiresAt: DateTime
+}
+
+' SRC: out/flash-voucher/design.md#DB02; out/flash-voucher/openapi.ir.json#/components/schemas/Merchant | confidence 0.9
+class Merchant <<entity>> {
+  +id: Id
+  +name: string
+  +category: string
+  +description: string
+  +openingHours: string
+  +ratingSummary: number?
+}
+
+' SRC: out/flash-voucher/design.md#DB02; out/flash-voucher/openapi.ir.json#/components/schemas/Outlet | confidence 0.9
+class Outlet <<entity>> {
+  +id: Id
+  +merchantId: Id
+  +name: string
+  +location: string
+  +address: string
+}
+
+' SRC: out/flash-voucher/design.md#DB02 | confidence 0.9
+class StaffMembership <<entity>> {
+  +userId: Id
+  +merchantId: Id
+  +outletId: Id?
+  +role: Role
+}
+
+' SRC: out/flash-voucher/design.md#DB03-DB04; out/flash-voucher/openapi.ir.json#/components/schemas/Campaign | confidence 0.9
+class Campaign <<entity>> {
+  +id: Id
+  +merchantId: Id
+  +title: string
+  +minTransactionIdr: MoneyIdr
+  +allocation: int
+  +issuedCount: int
+  +startsAt: DateTime
+  +endsAt: DateTime
+  +expiresAt: DateTime
+  +publicationStatus: DRAFT | PUBLISHED
+  +claimLimitPerCustomer: int?
+  +version: int
+  +terms: string[]
+  +/remaining: int
+  +/state: CampaignState
+}
+
+' SRC: out/flash-voucher/openapi.ir.json#/components/schemas/Benefit | confidence 0.9
+class Benefit <<value_object>> {
+  +kind: PERCENTAGE | FIXED_AMOUNT | BUY_ONE_GET_ONE
+  +label: string
+  +value: int?
+  +conditions: string
+}
+
+' SRC: out/flash-voucher/design.md#DB04 | confidence 0.9
+class CampaignOutlet <<entity>> {
+  +campaignId: Id
+  +outletId: Id
+}
+
+' SRC: out/flash-voucher/design.md#DB05; out/flash-voucher/openapi.ir.json#/components/schemas/Voucher | confidence 0.9
+class Voucher <<entity>> {
+  +id: Id
+  +campaignId: Id
+  +customerId: Id
+  +codeHash: string {unique}
+  +protectedCode: encrypted string
+  +expiresAt: DateTime
+  +state: ACTIVE | REDEEMED
+  +claimedAt: DateTime
+  +redeemedAt: DateTime?
+  +/status: ACTIVE | REDEEMED | EXPIRED
+}
+
+' SRC: out/flash-voucher/design.md#DB06; out/flash-voucher/openapi.ir.json#/components/schemas/Redemption | confidence 0.9
+class Redemption <<entity>> {
+  +id: Id
+  +voucherId: Id {unique}
+  +staffId: Id
+  +outletId: Id
+  +billAmountIdr: MoneyIdr
+  +redeemedAt: DateTime
+}
+
+' SRC: out/flash-voucher/design.md#DB06; out/flash-voucher/openapi.ir.json#/components/schemas/Activity | confidence 0.9
+class Activity <<entity>> {
+  +id: Id
+  +actorId: Id
+  +merchantId: Id?
+  +outletId: Id?
+  +action: string
+  +resourceId: Id?
+  +resultCode: string
+  +requestId: string
+  +occurredAt: DateTime
+}
+
+' SRC: out/flash-voucher/design.md#DB07; out/flash-voucher/design.md#CL01-CL05 | confidence 0.9
+class Idempotency <<entity>> {
+  +actorId: Id
+  +operation: string
+  +key: string
+  +fingerprint: string
+  +status: string
+  +responseStatus: int
+  +responseBody: JSON
+  +resourceId: Id?
+  +expiresAt: DateTime
+}
+User "1" -- "0..*" Session : sessions
+Merchant "1" -- "0..*" Outlet : outlets
+User "1" -- "0..*" StaffMembership : memberships
+Merchant "1" -- "0..*" StaffMembership : staff scope
+Outlet "0..1" -- "0..*" StaffMembership : optional outlet scope [BR02]
+Merchant "1" -- "0..*" Campaign : campaigns
+Campaign "1" -- "1" Benefit : benefit
+Campaign "1" -- "0..*" CampaignOutlet : participation [BR02]
+Outlet "1" -- "0..*" CampaignOutlet : participation [BR02]
+Campaign "1" -- "0..*" Voucher : issued vouchers
+User "1" -- "0..*" Voucher : customer ownership [BR05]
+Voucher "1" -- "0..1" Redemption : successful redemption
+User "1" -- "0..*" Redemption : redeeming staff
+Outlet "1" -- "0..*" Redemption : redeeming outlet [BR02]
+User "1" -- "0..*" Activity : actor
+Merchant "0..1" -- "0..*" Activity : merchant scope
+Outlet "0..1" -- "0..*" Activity : outlet scope
+User "1" -- "0..*" Idempotency : actor intent
+note right of Campaign
+  / = derived field
+  0 <= issuedCount <= allocation
+  DRAFT can have zero participating outlets.
+  Publish requires outlets under proposal BR02.
+end note
+note bottom of Voucher
+  EXPIRED is computed, not persisted.
+  One customer may hold multiple vouchers;
+  BR01 does not approve a unique customer/campaign rule.
+end note
+note bottom of Idempotency
+  unique(actorId, operation, key)
+  Stored response snapshot: 24 hours.
+  resourceId is a generic reference.
+end note
+legend bottom
+  All elements: PROPOSED; confidence 0.85-0.95.
+  Sources: design.md DB01-DB08, CL01-CL05, RD01-RD05;
+  openapi.ir.json (schema names match API DTO names only where stated).
+  BR01-BR05 remain unapproved. MoneyIdr = integer rupiah.
+  Role = CUSTOMER | CASHIER | MERCHANT_MANAGER | OPERATOR.
+  CampaignState = DRAFT | UPCOMING | LIVE | SOLD_OUT | ENDED.
+  DateTime = UTC/RFC3339. No lifecycle deletion semantics implied.
+endlegend
+@enduml

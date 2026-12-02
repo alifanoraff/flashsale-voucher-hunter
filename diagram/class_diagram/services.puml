@@ -1,0 +1,107 @@
+@startuml flash_voucher_services
+hide empty methods
+
+title Flash Voucher Hunter - API Application Classes [PROPOSED]
+left to right direction
+class AuthService <<application_service>> #EEF2FF {
+  +registerCustomer(input: RegistrationInput): Session
+  +login(input: LoginInput): Session
+  +logout(): null
+  +getMe(): Session
+}
+class CatalogService <<application_service>> #EEF2FF {
+  +listCampaigns(): CampaignPage
+  +getCampaign(campaignId: Id): Campaign
+  +getMerchant(merchantId: Id): Merchant
+}
+class ClaimService <<application_service>> #EEF2FF {
+  +claimVoucher(campaignId: Id, key: string): Voucher
+}
+class WalletService <<application_service>> #EEF2FF {
+  +listMyVouchers(): VoucherPage
+  +getVoucherPresentation(voucherId: Id): VoucherPresentation
+}
+class RedemptionService <<application_service>> #EEF2FF {
+  +validateVoucher(input: ValidationInput): ValidationResult
+  +redeemVoucher(voucherId: Id, input: RedemptionInput, key: string): Redemption
+}
+class MerchantReportingService <<application_service>> #EEF2FF {
+  +listMerchantCampaigns(): CampaignPage
+  +listMerchantActivities(): ActivityPage
+  +getCampaignSummary(campaignId: Id): CampaignSummary
+}
+class CampaignAdminService <<application_service>> #EEF2FF {
+  +listAdminMerchants(): MerchantPage
+  +createMerchant(input: MerchantInput, key: string): Merchant
+  +listAdminCampaigns(): CampaignPage
+  +createCampaign(input: CampaignInput, key: string): Campaign
+  +publishCampaign(campaignId: Id, input: PublishInput, key: string): Campaign
+  +listAdminActivities(): ActivityPage
+}
+class ValidationInput <<API_DTO>> {
+  +code: string
+  +outletId: string
+}
+class ValidationResult <<API_DTO>> {
+  +eligible: boolean
+  +reason: string
+  +voucher: Voucher | null
+  +minTransactionIdr: MoneyIdr | null
+  +validatedAt: DateTime
+}
+class RedemptionInput <<API_DTO>> {
+  +outletId: string
+  +billAmountIdr: MoneyIdr
+}
+class Voucher <<API_DTO>> {
+  +id: string
+  +campaignId: string
+  +campaignTitle: string
+  +merchantName: string
+  +status: string
+  +claimedAt: DateTime
+  +expiresAt: DateTime
+  +redeemedAt: DateTime | null
+}
+class VoucherPresentation <<API_DTO>> {
+  +code: string
+  +qrValue: string
+  +minTransactionIdr: MoneyIdr
+  +participatingOutletIds: Id[]
+}
+class CampaignSummary <<API_DTO>> {
+  +campaignId: Id
+  +claimed: integer
+  +redeemed: integer
+  +redemptionConversion: number
+  +asOf: DateTime
+}
+VoucherPresentation --|> Voucher : OpenAPI allOf
+ValidationResult "1" --> "0..1" Voucher : voucher
+WalletService ..> VoucherPresentation : returns to owner
+ClaimService ..> Voucher : returns
+RedemptionService ..> ValidationInput : validates input
+RedemptionService ..> ValidationResult : returns
+RedemptionService ..> RedemptionInput : redeems input
+MerchantReportingService ..> CampaignSummary : returns
+note bottom of ClaimService
+  [CL01-CL05; 02-claim.puml]
+  Transaction: reserve key -> lock campaign -> DB clock
+  -> check -> issue + increment + activity + snapshot -> commit.
+end note
+note bottom of RedemptionService
+  [RD01-RD04; 04-validation / 05-redemption.puml]
+  Validate: no reservation or consumption.
+  Redeem: lock voucher, DB clock, recheck;
+  unique redemption + voucher update + activity + snapshot.
+end note
+legend bottom
+  [PROPOSED] Application class names/signatures are a design projection (confidence 0.85).
+  operationId, DTO fields and inheritance come from openapi.ir.json (confidence 1).
+  Every method receives authenticated actor/scope where required through server context.
+  Listing methods also receive contract query filters/cursor/limit (omitted here).
+  Return labels show data only; actual responses use operation-specific envelopes.
+  Domain Voucher and API DTO Voucher are distinct models; see domain view.
+  BR01-BR05 remain unapproved. No payment or discount calculation class added.
+endlegend
+@enduml
