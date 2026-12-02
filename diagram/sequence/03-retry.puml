@@ -1,0 +1,42 @@
+@startuml 03_retry
+
+title Idempotent Claim Retry
+autonumber
+
+actor "Customer" as user
+box "Flash Voucher Hunter" #LightBlue
+  boundary "flash-voucher-web\n(CampaignDetailPage)" as feApp
+  participant "flash-voucher-web\n(Claim)" as beApp
+  database "flash-voucher-db" as dbVoucher
+end box
+
+user -> feApp: Retry after uncertain network result
+activate feApp
+note over feApp
+  Reuse the original Idempotency-Key.
+end note
+feApp -> beApp ++: **POST** /api/v1/campaigns/**{campaignId}**/claims
+beApp -> dbVoucher ++: Reserve or wait for the scoped idempotency key
+ dbVoucher --> beApp --: Prior request completion, conflict or bounded timeout
+alt Prior request committed, fingerprint matches
+  beApp -> dbVoucher ++: Read stored response snapshot
+  dbVoucher --> beApp --: Original voucher data
+  beApp --> feApp: 200 CLAIM_REPLAYED
+else Same key, different payload or path
+  beApp --x feApp: 409 IDEMPOTENCY_CONFLICT
+else Prior request still running
+  beApp --x feApp: 409 REQUEST_IN_PROGRESS
+else Prior transaction rolled back
+  note over beApp #Black
+    <color #FFF>FOR DETAIL, CHECK</color>
+    <color #FFF><size:30>Voucher Claim</size></color>
+
+    <color #FFF>Process this intent through the claim transaction.</color>
+  end note
+  beApp --> feApp --: Claim transaction result
+end
+note over dbVoucher
+  Replay never increments issuedCount.
+  Stored results are retained for 24 hours.
+end note
+@enduml

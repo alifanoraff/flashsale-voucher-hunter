@@ -1,0 +1,46 @@
+@startuml 02_claim
+
+title Voucher Claim
+autonumber
+
+actor "Customer" as user
+box "Flash Voucher Hunter" #LightBlue
+  boundary "flash-voucher-web\n(CampaignDetailPage)" as feApp
+  participant "flash-voucher-web\n(Claim)" as beApp
+  database "flash-voucher-db" as dbVoucher
+end box
+
+user -> feApp: Claim voucher while signed in
+activate feApp
+feApp -> beApp ++: **POST** /api/v1/campaigns/**{campaignId}**/claims
+note over beApp #White
+  **REQUEST**
+
+  Headers:
+  ╠ Cookie: authenticated customer session
+  ╚ Idempotency-Key: unique customer intent
+end note
+beApp -> dbVoucher ++: BEGIN; reserve scoped idempotency key and fingerprint
+ dbVoucher --> beApp --: New intent, replay, or fingerprint conflict
+alt Replay or key conflict
+  beApp -> dbVoucher ++: Read stored result; finish transaction
+  dbVoucher --> beApp --: Saved result or conflict
+  beApp --> feApp: 200 CLAIM_REPLAYED or 409 IDEMPOTENCY_CONFLICT
+else New intent
+  beApp -> dbVoucher ++: Lock Campaign FOR UPDATE; read clock_timestamp() and customer count
+  dbVoucher --> beApp --: Campaign state, limit, allocation and current database time
+  alt Not live, sold out or claim limit reached
+    beApp -> dbVoucher ++: Save rejected attempt and idempotency outcome; COMMIT
+    dbVoucher --> beApp --: Domain rejection committed
+    beApp --x feApp: 409 CAMPAIGN_NOT_LIVE / SOLD_OUT / CLAIM_LIMIT_REACHED
+  else Eligible
+    beApp -> dbVoucher ++: Conditional inventory increment; INSERT voucher and activity; save result; COMMIT
+    dbVoucher --> beApp --: One issued voucher and persisted response
+    beApp --> feApp --: 201 CLAIM_CREATED
+  end
+end
+note over dbVoucher
+  Issuance and inventory increment commit together.
+  Database failure rolls back all writes.
+end note
+@enduml

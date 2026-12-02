@@ -1,0 +1,51 @@
+@startuml 04_validation
+skinparam defaultFontName Inter
+skinparam defaultFontColor #0F172A
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam sequenceArrowColor #6366F1
+skinparam participantBorderColor #CBD5E1
+skinparam participantBackgroundColor #FFFFFF
+skinparam databaseBorderColor #22C55E
+skinparam databaseBackgroundColor #F0FDF4
+skinparam noteBackgroundColor #FFFBEB
+skinparam noteBorderColor #CBD5E1
+title Merchant Voucher Validation
+autonumber
+
+actor "Cashier" as user
+box "Flash Voucher Hunter" #LightBlue
+  boundary "flash-voucher-web\n(MerchantRedemptionPage)" as feApp
+  participant "flash-voucher-web\n(Redemption)" as beApp
+  database "flash-voucher-db" as dbVoucher
+end box
+
+user -> feApp: Scan QR or enter readable code
+activate feApp
+feApp -> beApp ++: **POST** /api/v1/merchant/vouchers/validate
+note over beApp #White
+  **REQUEST**
+
+  Body:
+  ╠ code: voucher secret from QR or manual input
+  ╚ outletId: outlet within staff membership
+end note
+beApp -> dbVoucher ++: Check staff membership; lookup code hash; read effective voucher state
+ dbVoucher --> beApp --: Scoped eligibility or rejection reason
+beApp -> dbVoucher ++: INSERT validation activity and result
+ dbVoucher --> beApp --: Attempt recorded
+beApp --> feApp --: 200 VALIDATION_COMPLETED
+note over beApp #White
+  **RESPONSE**
+
+  Body:
+  ╠ data.eligible: eligibility at validation time
+  ╠ data.reason: valid or rejection reason
+  ╚ data.voucher: scoped voucher details or null
+end note
+note over feApp
+  Validation does not consume or reserve the voucher.
+  An eligible result enables bill entry and Confirm.
+  Cancel leaves voucher state unchanged.
+end note
+@enduml

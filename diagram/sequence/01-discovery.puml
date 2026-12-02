@@ -1,0 +1,41 @@
+@startuml 01_discovery
+
+title Promotion Discovery
+autonumber
+
+actor "Customer" as user
+box "Flash Voucher Hunter" #LightBlue
+  boundary "flash-voucher-web\n(DiscoveryPage)" as feApp
+  participant "flash-voucher-web\n(Catalog)" as beApp
+  database "flash-voucher-db" as dbVoucher
+end box
+
+user -> feApp: Browse promotions
+activate feApp
+feApp -> beApp ++: **GET** /api/v1/campaigns
+note over beApp #White
+  **REQUEST**
+
+  Query:
+  ╠ q: merchant or promotion name
+  ╠ location: participating outlet area
+  ╠ availability: computed campaign state
+  ╚ limit: page size
+end note
+beApp -> dbVoucher ++: Read published campaigns and remaining allocation
+ dbVoucher --> beApp --: Campaign page and server time
+beApp --> feApp --: 200 CAMPAIGNS_FOUND or CAMPAIGNS_EMPTY
+user -> feApp: Open promotion detail
+feApp -> beApp ++: **GET** /api/v1/campaigns/**{campaignId}**
+beApp -> dbVoucher ++: Read published campaign and terms
+ dbVoucher --> beApp --: Campaign or not found
+alt Not published or unknown
+  beApp --x feApp: 404 RESOURCE_NOT_FOUND
+else Published
+  beApp --> feApp --: 200 CAMPAIGN_FOUND
+end
+note over feApp
+  Countdown uses serverTime.
+  Remaining allocation is a snapshot.
+end note
+@enduml

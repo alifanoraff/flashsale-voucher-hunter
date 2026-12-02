@@ -1,0 +1,35 @@
+@startuml 06_concurrent_redemption
+title Concurrent Redemption Guard
+autonumber
+
+actor "Two cashiers" as user
+box "Flash Voucher Hunter" #LightBlue
+  boundary "flash-voucher-web\n(MerchantRedemptionPage)" as feApp
+  participant "flash-voucher-web\n(Redemption)" as beApp
+  database "flash-voucher-db" as dbVoucher
+end box
+
+user -> feApp: Confirm the same voucher from two terminals
+activate feApp
+feApp -> beApp ++: **POST** /api/v1/merchant/vouchers/**{voucherId}**/redeem
+note over beApp
+  Request A and request B have different intent keys.
+  Both have already passed access checks.
+end note
+beApp -> dbVoucher ++: A: BEGIN; reserve key A; lock Voucher FOR UPDATE
+ dbVoucher --> beApp --: A: ACTIVE voucher; lock held
+beApp -> dbVoucher ++: B: BEGIN; reserve key B; attempt Voucher FOR UPDATE
+note over dbVoucher
+  B waits while A holds the voucher row lock.
+end note
+beApp -> dbVoucher ++: A: recheck time; INSERT Redemption; set REDEEMED; save response; COMMIT
+ dbVoucher --> beApp --: A: commit releases row lock
+ dbVoucher --> beApp --: B: lock acquired; state is REDEEMED
+beApp -> dbVoucher ++: B: save ALREADY_REDEEMED attempt and outcome; COMMIT
+ dbVoucher --> beApp --: B: rejection committed
+beApp --> feApp --: A: 201 REDEEMED; B: 409 ALREADY_REDEEMED
+note over dbVoucher
+  UNIQUE Redemption(voucherId) also enforces one success.
+  B does not insert a successful redemption.
+end note
+@enduml

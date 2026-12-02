@@ -1,0 +1,48 @@
+@startuml 05_redemption
+title Voucher Redemption
+autonumber
+
+actor "Cashier" as user
+box "Flash Voucher Hunter" #LightBlue
+  boundary "flash-voucher-web\n(MerchantRedemptionPage)" as feApp
+  participant "flash-voucher-web\n(Redemption)" as beApp
+  database "flash-voucher-db" as dbVoucher
+end box
+
+user -> feApp: Enter bill and confirm redemption
+activate feApp
+feApp -> beApp ++: **POST** /api/v1/merchant/vouchers/**{voucherId}**/redeem
+note over beApp #White
+  **REQUEST**
+
+  Headers:
+  ╚ Idempotency-Key: redemption intent
+
+  Body:
+  ╠ outletId: staff outlet context
+  ╚ billAmountIdr: whole rupiah before discount, tax and service
+end note
+beApp -> dbVoucher ++: BEGIN; reserve idempotency key; check fingerprint and membership
+ dbVoucher --> beApp --: Intent and access context
+alt Completed intent
+  beApp -> dbVoucher ++: Read response snapshot; finish transaction
+  dbVoucher --> beApp --: Saved redemption
+  beApp --> feApp: 200 REDEMPTION_REPLAYED
+else New intent
+  beApp -> dbVoucher ++: Lock Voucher FOR UPDATE; read clock_timestamp(); recheck all eligibility
+  dbVoucher --> beApp --: Current status, expiry, merchant, outlet and minimum
+  alt Expired, redeemed or below minimum
+    beApp -> dbVoucher ++: Save rejected activity and idempotency outcome; COMMIT
+    dbVoucher --> beApp --: Rejection recorded without redemption
+    beApp --x feApp: 409 VOUCHER_EXPIRED / ALREADY_REDEEMED or 422 BELOW_MINIMUM
+  else Eligible
+    beApp -> dbVoucher ++: INSERT unique Redemption; UPDATE Voucher; save activity and response; COMMIT
+    dbVoucher --> beApp --: Successful redemption committed
+    beApp --> feApp --: 201 REDEEMED
+  end
+end
+note over dbVoucher
+  Campaign claim-window closure does not expire an issued voucher.
+  One successful Redemption exists per voucherId.
+end note
+@enduml
