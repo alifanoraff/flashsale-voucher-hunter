@@ -1,15 +1,4 @@
 @startuml 04_validation
-skinparam defaultFontName Inter
-skinparam defaultFontColor #0F172A
-skinparam shadowing false
-skinparam roundcorner 10
-skinparam sequenceArrowColor #6366F1
-skinparam participantBorderColor #CBD5E1
-skinparam participantBackgroundColor #FFFFFF
-skinparam databaseBorderColor #22C55E
-skinparam databaseBackgroundColor #F0FDF4
-skinparam noteBackgroundColor #FFFBEB
-skinparam noteBorderColor #CBD5E1
 title Merchant Voucher Validation
 autonumber
 
